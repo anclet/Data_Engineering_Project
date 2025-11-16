@@ -1,0 +1,7 @@
+# efiche-data-engineering/requirements_dashboard.txt
+gradio==5.0.0 # Or the latest version you prefer
+plotly==5.24.1 # Or the latest version you prefer
+pandas==2.2.1
+psycopg2-binary==2.9.9
+python-dotenv==1.0.1 # If dashboard reads DATABASE_URL from .env
+# matplotlib==3.10.7 # Only if you use matplotlib instead of or alongside Plotly

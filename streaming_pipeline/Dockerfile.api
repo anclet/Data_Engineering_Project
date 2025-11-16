@@ -1,0 +1,15 @@
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Copy API-specific requirements first (for Docker layer caching)
+COPY streaming_pipeline/requirements_api.txt .
+# Install dependencies (this layer will be cached if requirements_api.txt doesn't change)
+RUN pip install --no-cache-dir -r requirements_api.txt
+
+# Copy the API simulator script AFTER installing dependencies
+COPY streaming_pipeline/scripts/api_simulator.py /app/scripts/
+
+CMD ["python", "/app/scripts/api_simulator.py"]
+

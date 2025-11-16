@@ -1,0 +1,190 @@
+
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    networks:
+      - efiche_net
+    healthcheck:
+      test: echo stat | nc localhost 2181 || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # Kafka Broker
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    networks:
+      - efiche_net
+    healthcheck:
+      test: kafka-broker-api-versions --bootstrap-server localhost:9092 || exit 1
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+  # LOCAL PostgreSQL Database (for testing)
+  postgres:
+    image: postgres:15
+    container_name: postgres
+    environment:
+      POSTGRES_DB: efiche_db
+      POSTGRES_USER: efiche_user
+      POSTGRES_PASSWORD: efiche_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../sql/post_schema.sql:/docker-entrypoint-initdb.d/post_schema.sql
+    networks:
+      - efiche_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U efiche_user -d efiche_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Spark Master
+  spark-master:
+    image: apache/spark:3.5.0-python3
+    container_name: spark-master
+    environment:
+      - SPARK_MODE=master
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+    networks:
+      - efiche_net
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master
+
+  # Spark Worker
+  spark-worker:
+    image: apache/spark:3.5.0-python3
+    container_name: spark-worker
+    depends_on:
+      - spark-master
+    environment:
+      - SPARK_MODE=worker
+      - SPARK_MASTER_URL=spark://spark-master:7077
+      - SPARK_WORKER_MEMORY=2G
+      - SPARK_WORKER_CORES=2
+    networks:
+      - efiche_net
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
+
+  # API Simulator Service
+  api-simulator:
+    build:
+      context: ..
+      dockerfile: streaming_pipeline/Dockerfile.api
+    container_name: api-simulator
+    volumes:
+      - ../src:/app/src
+    ports:
+      - "5000:5000"
+    networks:
+      - efiche_net
+    environment:
+      - PYTHONUNBUFFERED=1
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/api/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  # Kafka Producer Service
+  kafka-producer:
+    build:
+      context: ..
+      dockerfile: streaming_pipeline/Dockerfile.producer
+    container_name: kafka-producer
+    volumes:
+      - ../src:/app/src
+    depends_on:
+      kafka:
+        condition: service_healthy
+      api-simulator:
+        condition: service_healthy
+    networks:
+      - efiche_net
+    restart: unless-stopped
+    environment:
+      - PYTHONUNBUFFERED=1
+
+  # Spark Submit Job - Streaming Consumer
+  spark-submit:
+    build:
+      context: ..
+      dockerfile: streaming_pipeline/Dockerfile.spark
+    container_name: spark-submit
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      kafka-producer:
+        condition: service_started
+    volumes:
+      - ../src:/app/src
+      - ./scripts:/app/scripts
+      - ./checkpoints:/tmp/checkpoint
+    networks:
+      - efiche_net
+    environment:
+      - PYTHONUNBUFFERED=1
+      # Use local PostgreSQL instead of Neon
+      - DATABASE_URL=postgresql://efiche_user:efiche_password@postgres:5432/efiche_db
+    entrypoint: /bin/bash
+    command: >
+      -c "
+      echo '========================================';
+      echo 'Waiting for Kafka topic to be populated...';
+      echo '========================================';
+      sleep 45;
+      echo '';
+      echo '========================================';
+      echo 'Starting Spark Streaming Job';
+      echo '========================================';
+      echo '';
+      /opt/spark/bin/spark-submit
+      --master local[*]
+      --driver-memory 2g
+      --executor-memory 2g
+      --conf spark.driver.extraJavaOptions=-Duser.timezone=UTC
+      --conf spark.executor.extraJavaOptions=-Duser.timezone=UTC
+      /app/scripts/streaming_job.py
+      "
+    restart: on-failure
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+        reservations:
+          memory: 2G
+
+networks:
+  efiche_net:
+    driver: bridge
+
+volumes:
+  postgres_data:

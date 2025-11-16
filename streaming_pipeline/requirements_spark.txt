@@ -1,0 +1,4 @@
+
+psycopg2-binary==2.9.9
+# Required if the Spark script reads DATABASE_URL from environment variables (it does via os.getenv)
+python-dotenv==1.0.1

@@ -1,0 +1,14 @@
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Copy Producer-specific requirements first (for Docker layer caching)
+COPY streaming_pipeline/requirements_producer.txt .
+# Install dependencies (this layer will be cached if requirements_producer.txt doesn't change)
+RUN pip install --no-cache-dir -r requirements_producer.txt
+
+# Copy the Kafka producer script AFTER installing dependencies
+COPY streaming_pipeline/scripts/kafka_producer.py /app/scripts/
+
+CMD ["python", "/app/scripts/kafka_producer.py"]

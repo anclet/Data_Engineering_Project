@@ -1,0 +1,23 @@
+FROM apache/spark:3.5.0-python3
+
+USER root
+
+# Copy Spark-specific requirements first (for Docker layer caching)
+COPY streaming_pipeline/requirements_spark.txt /tmp/
+# Install dependencies (this layer will be cached if requirements_spark.txt doesn't change)
+RUN pip install --no-cache-dir -r /tmp/requirements_spark.txt
+
+# Manually download required JARs to Spark's jars directory
+RUN cd /opt/spark/jars && \
+    wget -q https://repo1.maven.org/maven2/org/apache/spark/spark-sql-kafka-0-10_2.12/3.5.0/spark-sql-kafka-0-10_2.12-3.5.0.jar && \
+    wget -q https://repo1.maven.org/maven2/org/postgresql/postgresql/42.6.0/postgresql-42.6.0.jar && \
+    # Download transitive dependencies for Kafka connector
+    wget -q https://repo1.maven.org/maven2/org/apache/spark/spark-token-provider-kafka-0-10_2.12/3.5.0/spark-token-provider-kafka-0-10_2.12-3.5.0.jar && \
+    wget -q https://repo1.maven.org/maven2/org/apache/kafka/kafka-clients/3.4.1/kafka-clients-3.4.1.jar && \
+    wget -q https://repo1.maven.org/maven2/org/apache/commons/commons-pool2/2.11.1/commons-pool2-2.11.1.jar
+
+# Copy application code
+COPY streaming_pipeline /app/streaming_pipeline
+WORKDIR /app
+
+USER spark

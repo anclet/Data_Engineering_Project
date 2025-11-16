@@ -1,0 +1,39 @@
+# psycopg2-binary
+# python-dotenv
+# Faker
+# pandas
+# jupyter
+# kafka-python
+# Flask
+
+# sqlalchemy
+# pandas
+# python-dotenv
+# datasets
+# prefect
+# matplotlib
+# jupyter
+# Faker
+# psycopg2
+
+gradio 
+plotly
+
+# efiche-data-engineering/requirements.txt
+psycopg2-binary==2.9.9 # Use the binary version
+python-dotenv==1.0.1
+Faker==24.11.0
+pandas==2.2.1
+jupyter==1.0.0
+kafka-python==2.0.2
+Flask==3.0.3
+# If you need SQLAlchemy for the DWH script later
+sqlalchemy==2.0.44
+# If you need HuggingFace datasets for any part (though not for the current pipeline)
+datasets==4.4.1
+# If you need Prefect for orchestration (though not strictly needed for this setup)
+prefect==3.6.1
+# If you need matplotlib for Gradio dashboard
+matplotlib==3.10.7
+# ... other packages you actually use in the pipeline/Docker images ...
+# DO NOT include psycopg2 (without -binary) here 
